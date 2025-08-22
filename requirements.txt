@@ -1,0 +1,60 @@
+# Core web framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+pydantic==2.10.0
+pydantic-settings==2.6.0
+
+# Database
+sqlalchemy==2.0.23
+alembic==1.13.0
+asyncpg==0.29.0
+psycopg2-binary==2.9.9
+
+# Redis
+redis==5.0.1
+aioredis==2.0.1
+
+# OpenSearch/Elasticsearch
+opensearch-py==2.3.0
+
+# Authentication & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.6
+
+# HTTP client
+httpx==0.25.2
+aiohttp==3.9.1
+
+# Async utilities
+asyncio-mqtt==0.16.1
+aiostream==0.4.5
+
+# Monitoring & Observability
+prometheus-client==0.19.0
+starlette-exporter==0.21.0
+structlog==23.2.0
+
+# Scheduling
+apscheduler==3.10.4
+
+# Data processing
+python-dateutil==2.8.2
+pytz==2023.3
+
+# Development & Testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+pytest-mock==3.12.0
+httpx==0.25.2
+
+# Code quality
+black==23.11.0
+ruff==0.1.6
+mypy==1.7.1
+
+# Utilities
+click==8.1.7
+python-dotenv==1.0.0
+tenacity==8.2.3

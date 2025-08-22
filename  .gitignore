@@ -1,0 +1,88 @@
+# Root .gitignore for Distributed Log Aggregator monorepo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.dylib
+*.egg
+*.egg-info/
+.eggs/
+dist/
+build/
+downloads/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+MANIFEST
+.python-version
+
+# Python tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.hypothesis/
+coverage.xml
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Logs
+logs/
+*.log
+
+# Node / Next.js (dashboard)
+node_modules/
+web/dashboard/node_modules/
+web/dashboard/.next/
+web/dashboard/.turbo/
+web/dashboard/out/
+web/dashboard/.vercel/
+web/dashboard/coverage/
+web/dashboard/npm-debug.log*
+web/dashboard/yarn-debug.log*
+web/dashboard/yarn-error.log*
+web/dashboard/pnpm-debug.log*
+
+# Docker local data (if any local bind mounts are created)
+docker-data/
+
+# Terraform (ops/terraform)
+ops/terraform/.terraform/
+ops/terraform/.terraform.lock.hcl
+ops/terraform/terraform.tfstate
+ops/terraform/terraform.tfstate.*
+ops/terraform/crash.log
+ops/terraform/override.tf
+ops/terraform/override.tf.json
+ops/terraform/*_override.tf
+ops/terraform/*_override.tf.json
+
+# Prometheus/Grafana local data (if created locally)
+ops/prometheus/data/
+ops/grafana/data/
+
+# IDE/editor
+.vscode/
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+

@@ -1,0 +1,268 @@
+version: '3.8'
+
+services:
+  # Infrastructure services
+  redis:
+    image: redis:7-alpine
+    container_name: log-aggregator-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: log-aggregator-postgres
+    environment:
+      POSTGRES_DB: logs
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./ops/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d logs"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  opensearch:
+    image: opensearchproject/opensearch:2.11.0
+    container_name: log-aggregator-opensearch
+    environment:
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - plugins.security.disabled=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.11.0
+    container_name: log-aggregator-opensearch-dashboards
+    environment:
+      - 'OPENSEARCH_HOSTS=["http://opensearch:9200"]'
+      - 'DISABLE_SECURITY_DASHBOARDS_PLUGIN=true'
+    ports:
+      - "5601:5601"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5601/api/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  prometheus:
+    image: prom/prometheus:v2.45.0
+    container_name: log-aggregator-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  grafana:
+    image: grafana/grafana:10.0.0
+    container_name: log-aggregator-grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - log-aggregator
+
+  # Application services
+  ingest-api:
+    build:
+      context: .
+      dockerfile: deploy/docker/ingest-api.Dockerfile
+    container_name: log-aggregator-ingest-api
+    ports:
+      - "8000:8000"
+    environment:
+      - POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/logs
+      - REDIS_URL=redis://redis:6379/0
+      - OPENSEARCH_URL=http://opensearch:9200
+      - JWT_SECRET=your-super-secret-key-change-in-production
+      - RATE_LIMIT_PER_MINUTE=1000
+      - LOG_LEVEL=INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - log-aggregator
+    restart: unless-stopped
+
+  indexer-worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/indexer-worker.Dockerfile
+    container_name: log-aggregator-indexer-worker
+    environment:
+      - POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/logs
+      - REDIS_URL=redis://redis:6379/0
+      - OPENSEARCH_URL=http://opensearch:9200
+      - BATCH_SIZE=100
+      - FLUSH_INTERVAL=5
+      - LOG_LEVEL=INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    networks:
+      - log-aggregator
+    restart: unless-stopped
+
+  query-api:
+    build:
+      context: .
+      dockerfile: deploy/docker/query-api.Dockerfile
+    container_name: log-aggregator-query-api
+    ports:
+      - "8001:8000"
+    environment:
+      - POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/logs
+      - REDIS_URL=redis://redis:6379/0
+      - OPENSEARCH_URL=http://opensearch:9200
+      - JWT_SECRET=your-super-secret-key-change-in-production
+      - LOG_LEVEL=INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - log-aggregator
+    restart: unless-stopped
+
+  alerts-worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/alerts-worker.Dockerfile
+    container_name: log-aggregator-alerts-worker
+    environment:
+      - POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/logs
+      - REDIS_URL=redis://redis:6379/0
+      - OPENSEARCH_URL=http://opensearch:9200
+      - LOG_LEVEL=INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    networks:
+      - log-aggregator
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./web/dashboard
+      dockerfile: Dockerfile
+    container_name: log-aggregator-dashboard
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_QUERY_API_URL=http://localhost:8001
+      - NEXT_PUBLIC_INGEST_API_URL=http://localhost:8000
+      - NODE_ENV=development
+    depends_on:
+      - query-api
+      - ingest-api
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - log-aggregator
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  postgres_data:
+  opensearch_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  log-aggregator:
+    driver: bridge
